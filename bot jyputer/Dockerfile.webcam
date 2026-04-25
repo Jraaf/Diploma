@@ -1,0 +1,19 @@
+# ── Webcam sidecar service ────────────────────────────────────────────────
+# Captures the host webcam (/dev/video0) and re-serves it as MJPEG at :8080.
+# The fall-detector container reads the stream over the internal network.
+
+FROM python:3.11-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 \
+        libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir opencv-python-headless
+
+WORKDIR /app
+COPY webcam_streamer.py .
+
+EXPOSE 8080
+
+CMD ["python", "webcam_streamer.py"]

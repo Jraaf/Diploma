@@ -1,0 +1,15 @@
+# Lightweight nginx + RTMP module built from Alpine.
+# No external image needed — built locally by docker compose.
+#
+# OBS streams to:        rtmp://localhost:1935/live  (key: stream)
+# fall-detector reads:   rtmp://rtmp/live/stream
+
+FROM alpine:3.20
+
+RUN apk add --no-cache nginx nginx-mod-rtmp
+
+COPY nginx-rtmp.conf /etc/nginx/nginx.conf
+
+EXPOSE 1935
+
+CMD ["nginx", "-g", "daemon off;"]

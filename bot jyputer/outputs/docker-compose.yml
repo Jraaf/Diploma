@@ -1,0 +1,90 @@
+# ── Fall-detection system — Docker Compose ───────────────────────────────
+#
+# Quick start:
+#
+#   cp .env.example .env          # create your config file
+#   docker compose up --build     # build image and start
+#
+# Two typical setups:
+#
+#   A) Laptop webcam as video source (SOURCE=0)
+#      The host webcam is passed into the container.
+#      On Linux the device path is usually /dev/video0.
+#      On Windows with Docker Desktop (WSL2) webcam passthrough requires
+#      an up-to-date WSL2 kernel that supports usbipd; alternatively
+#      set SOURCE to an ESP32-CAM or RTSP URL instead.
+#
+#   B) ESP32-CAM as video source (SOURCE=http://ESP32_IP/stream)
+#      No device passthrough needed. Set ARDUINO_URL so the
+#      container can POST to the ESP32's /fall endpoint.
+#
+# Segmentation debug:
+#   Set DEBUG_FRAMES_DIR=/app/debug_frames and inspect the
+#   ./debug_frames/ folder on the host to verify the fg-mask
+#   and bounding-box are working correctly.
+
+services:
+  fall-detector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+
+    # ── Environment variables (override in .env or via shell) ──────────────
+    environment:
+      # Video source: webcam index OR http://ESP32_IP/stream OR rtsp://...
+      SOURCE: "${SOURCE:-0}"
+
+      # Path to the TorchScript model inside the container
+      MODEL: "${MODEL:-outputs/fall_detector_optimized.pt}"
+
+      # .NET backend alert endpoint
+      BACKEND_URL: "${BACKEND_URL:-http://host.docker.internal:5000/api/fall-alert}"
+
+      # Detection threshold [0-1]
+      THRESHOLD: "${THRESHOLD:-0.85}"
+
+      # ESP32 base URL for WiFi light control (POST /fall)
+      # Leave empty if using Arduino serial instead
+      ARDUINO_URL: "${ARDUINO_URL:-}"
+
+      # Arduino serial port inside the container (e.g. /dev/ttyUSB0)
+      # Leave empty if using ESP32 WiFi instead
+      SERIAL_PORT: "${SERIAL_PORT:-}"
+      SERIAL_BAUD: "${SERIAL_BAUD:-9600}"
+
+      # Minimum seconds between consecutive alerts
+      COOLDOWN: "${COOLDOWN:-5.0}"
+
+      # Directory to write segmentation debug frames (verify fg-mask visually)
+      DEBUG_FRAMES_DIR: "${DEBUG_FRAMES_DIR:-/app/debug_frames}"
+
+      CAMERA_ID: "${CAMERA_ID:-cam-01}"
+      HEADLESS: "true"
+
+    # ── Volume mounts ──────────────────────────────────────────────────────
+    volumes:
+      # Mount the model file (read-only)
+      - ./fall_detector_optimized.pt:/app/outputs/fall_detector_optimized.pt:ro
+      # Debug frames are written here; inspect on host at ./debug_frames/
+      - ./debug_frames:/app/debug_frames
+
+    # ── Host device passthrough ────────────────────────────────────────────
+    # Uncomment the block that matches your setup.
+
+    # Setup A: Linux webcam
+    # devices:
+    #   - /dev/video0:/dev/video0
+
+    # Setup A+B: Arduino USB serial
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0    # Linux
+    #   # - /dev/ttyACM0:/dev/ttyACM0  # alternative Linux path
+
+    # On Windows: serial ports require usbipd-win; see docs.
+
+    # ── Networking ────────────────────────────────────────────────────────
+    # host.docker.internal resolves to the host machine on Docker Desktop
+    # (Windows/macOS). On Linux add:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

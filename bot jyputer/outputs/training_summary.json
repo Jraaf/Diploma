@@ -1,0 +1,12 @@
+{
+  "model": "MobileNetV3-Small + Bidirectional LSTM",
+  "frames_per_clip": 8,
+  "image_size": 112,
+  "epochs": 30,
+  "batch_size": 64,
+  "best_val_f1": 0.9956709956709957,
+  "test_acc": 0.9914040114613181,
+  "test_f1": 0.9908814589665653,
+  "conf_threshold": 0.85,
+  "backend_url": "http://localhost:5000/api/fall-alert"
+}

@@ -1,0 +1,65 @@
+# MediaMTX v1.17+ configuration
+# ─────────────────────────────────────────────────────────────────────────────
+# OBS streams via WebRTC/WHiP:
+#   Settings → Stream → Service: WHIP
+#   Server: http://localhost:8889/live/whip
+#   Bearer Token: (leave empty)
+#
+# fall-detector reads:  rtsp://mediamtx:8554/live
+# Raw HLS preview:      http://localhost:8888/live
+# ─────────────────────────────────────────────────────────────────────────────
+
+logLevel: info
+
+api: yes
+apiAddress: :9997
+
+# ── RTMP ─────────────────────────────────────────────────────────────────────
+# Optional alternative source — higher latency than WebRTC but zero packet loss.
+# OBS: Settings → Stream → Service: Custom... → Server: rtmp://localhost/live
+#      Stream Key: stream
+# fall-detector reads the same rtsp://mediamtx:8554/live regardless.
+rtmp: yes
+rtmpAddress: :1935
+
+# ── RTSP ─────────────────────────────────────────────────────────────────────
+rtsp: yes
+rtspAddress: :8554
+rtspTransports: [tcp]
+
+# ── HLS ───────────────────────────────────────────────────────────────────────
+hls: yes
+hlsAddress: :8888
+
+# ── WebRTC / WHiP ─────────────────────────────────────────────────────────────
+# NOTE: occasional "N RTP packets lost" / "invalid FU-A packet" warnings are
+# normal for WebRTC over UDP even on localhost inside Docker.  They cause
+# H264 decode glitches in the fall-detector, which are suppressed via
+# OPENCV_FFMPEG_LOGLEVEL=8 and fflags=+discardcorrupt.
+# If packet loss is severe (>50/burst regularly), lower OBS video bitrate
+# (Settings → Output → Video Bitrate, e.g. 2500 kbps) or switch to RTMP.
+webrtc: yes
+webrtcAddress: :8889
+
+# ICE fix for Docker on Windows:
+#   webrtcAdditionalHosts  → tell OBS to connect to 127.0.0.1 (host), not the
+#                            container's internal IP which is unreachable.
+#   webrtcLocalUDPAddress  → pin all media UDP to one port Docker can forward.
+#                            Using 8891 (8890 may be occupied by a previous run).
+webrtcAdditionalHosts: [127.0.0.1]
+webrtcLocalUDPAddress: :8891
+
+# ── No authentication needed for local use ────────────────────────────────────
+authInternalUsers:
+  - user: any
+    pass: ""
+    permissions:
+      - action: publish
+      - action: read
+      - action: playback
+      - action: api
+
+# ── Paths ─────────────────────────────────────────────────────────────────────
+paths:
+  live:
+    source: publisher

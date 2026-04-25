@@ -1,0 +1,10 @@
+# Exclude large files from the build context
+outputs/*.pt
+outputs/*.pth
+fall_detection_train.ipynb
+*.ipynb_checkpoints
+__pycache__
+*.pyc
+.env
+dataset/
+data/

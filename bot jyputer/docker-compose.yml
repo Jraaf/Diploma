@@ -1,0 +1,118 @@
+# Fall-detection system — Docker Compose (WebRTC edition)
+# ──────────────────────────────────────────────────────────
+# OBS Studio setup — WebRTC/WHiP (low latency):
+#   Settings → Stream
+#     Service      : WHIP
+#     Server       : http://localhost:8889/live/whip
+#     Bearer Token : (leave empty)
+#   Tip: lower video bitrate to 2000-3000 kbps to reduce UDP packet loss
+#        and set keyframe interval to 1 s for faster decoder recovery.
+#
+# OBS Studio setup — RTMP (optional, higher latency but zero packet loss):
+#   Settings → Stream
+#     Service    : Custom...
+#     Server     : rtmp://localhost/live
+#     Stream Key : stream
+#
+# Then:
+#   docker compose up --build
+#   Open http://localhost:9090/preview  — live annotated feed
+#   Open http://localhost:8888/live     — raw HLS stream from OBS
+#   When a fall is detected → full red screen + "FALL DETECTED" text
+
+services:
+
+  # ── WebRTC / RTSP relay (MediaMTX) ────────────────────────────────────────
+  # Receives the OBS stream via WebRTC WHiP and re-serves it as RTSP.
+  # OBS streams to:        http://localhost:8889/live/whip  (WHiP)
+  # fall-detector reads:   rtsp://mediamtx:8554/live
+  # Browser HLS preview:   http://localhost:8888/live
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    restart: unless-stopped
+    environment:
+      MTX_PROTOCOLS: tcp
+    ports:
+      - "1935:1935"    # RTMP  (optional; higher latency, zero packet loss)
+      - "8554:8554"    # RTSP  (fall-detector reads from here)
+      - "8889:8889"    # WebRTC / WHiP signalling (low-latency OBS source)
+      - "8891:8891/udp" # WebRTC ICE media traffic (UDP)
+      - "8888:8888"    # HLS browser preview
+      - "9997:9997"    # MediaMTX API (optional debug)
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+
+  # ── Fall detector ─────────────────────────────────────────────────────────
+  fall-detector:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - mediamtx
+
+    environment:
+      # ── Stream source ─────────────────────────────────────────────────
+      # Reads from MediaMTX RTSP relay (what OBS is broadcasting via WHiP).
+      SOURCE: "${SOURCE:-rtsp://mediamtx:8554/live}"
+
+      # ── Model ─────────────────────────────────────────────────────────
+      MODEL: "${MODEL:-outputs/fall_detector_optimized.pt}"
+
+      # ── Tuning ────────────────────────────────────────────────────────
+      THRESHOLD:             "${THRESHOLD:-0.90}"
+      COOLDOWN:              "${COOLDOWN:-5.0}"
+      WARMUP_FRAMES:         "${WARMUP_FRAMES:-200}"
+      CONSECUTIVE_FALLS:     "${CONSECUTIVE_FALLS:-3}"
+      CAM_MOTION_THRESHOLD:  "${CAM_MOTION_THRESHOLD:-0.45}"
+      NEAR_MISS_THRESHOLD:   "${NEAR_MISS_THRESHOLD:-0.65}"
+      CAMERA_ID:             "${CAMERA_ID:-cam-01}"
+
+      # ── FFmpeg / H264 error suppression ───────────────────────────────
+      # Silence "error while decoding MB" spam caused by WebRTC RTP packet loss.
+      # AV_LOG_FATAL=8 keeps only truly fatal FFmpeg messages in the log.
+      # rtsp_transport=tcp: belt-and-suspenders alongside mediamtx TCP config.
+      # NOTE: fflags=+discardcorrupt is intentionally NOT set — it makes
+      # cap.read() return False for corrupt frames, which exhausts the
+      # consecutive-bad-frame limit and causes endless reconnects / buffering.
+      OPENCV_FFMPEG_LOGLEVEL:         "8"
+      OPENCV_FFMPEG_CAPTURE_OPTIONS:  "rtsp_transport;tcp"
+
+      # ── Backend (your .NET service on the host) ────────────────────────
+      # Leave empty to disable when backend is not running.
+      BACKEND_URL: "${BACKEND_URL:-}"
+
+      # ── Light controller ──────────────────────────────────────────────
+      # No ESP32 yet — leave empty.  Set to http://192.168.1.50 when ready.
+      ARDUINO_URL: "${ARDUINO_URL:-}"
+      SERIAL_PORT: "${SERIAL_PORT:-}"
+      SERIAL_BAUD: "${SERIAL_BAUD:-9600}"
+
+      # ── Preview + debug ───────────────────────────────────────────────
+      PREVIEW_PORT:      "${PREVIEW_PORT:-9090}"
+      DEBUG_FRAMES_DIR:  "${DEBUG_FRAMES_DIR:-/app/debug_frames}"
+      SHOW_SEGMENTATION: "${SHOW_SEGMENTATION:-false}"
+      HEADLESS:          "true"
+
+    ports:
+      - "9090:9090"    # Annotated MJPEG preview: http://localhost:9090/preview
+
+    volumes:
+      # Model file (read-only) — swap without rebuild
+      - ./outputs/fall_detector_optimized.pt:/app/outputs/fall_detector_optimized.pt:ro
+      # Debug frames visible on host: ./debug_frames/
+      # falls/ sub-folder has one JPEG per detected fall
+      - ./debug_frames:/app/debug_frames
+
+    # GPU acceleration (optional — requires re_export_cuda.py first):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+    extra_hosts:
+      # Resolve the host machine from inside the container
+      - "host.docker.internal:host-gateway"
